@@ -7,9 +7,10 @@ from telegram.ext import ApplicationBuilder, CommandHandler, CallbackQueryHandle
 TOKEN = "8860791223:AAE-w6-UOHwbOyEuK9XNF6tOPBSqca8MydU"
 CHANNEL_ID = "@GMoviesXB"
 LOG_CHANNEL = -1004420089406
+PHOTO_URL = "https://graph.org/file/5ab741a9acc297d3df19e-48744a8755ad7e02b0.jpg"
 PORT = int(os.environ.get("PORT", 8080))
 
-# --- WEB SERVER (Health Check) ---
+# --- WEB SERVER (Fixes Exit Code 1) ---
 async def health_check(request):
     return web.Response(text="Bot is running!")
 
@@ -18,6 +19,7 @@ async def start_web_server():
     app.router.add_get('/', health_check)
     runner = web.AppRunner(app)
     await runner.setup()
+    # 0.0.0.0 bind karna zaruri hai
     site = web.TCPSite(runner, '0.0.0.0', PORT)
     await site.start()
 
@@ -31,50 +33,42 @@ async def is_subscribed(user_id, context):
 # --- HANDLERS ---
 async def start(update, context):
     if not await is_subscribed(update.effective_user.id, context):
-        return await update.message.reply_text(f"⚠️ **Force Join:** Pehle {CHANNEL_ID} join karein.")
+        return await update.message.reply_text(f"⚠️ Join {CHANNEL_ID} to use bot.")
     
-    # Single Log Logic
     if 'logged' not in context.user_data:
-        await context.bot.send_message(chat_id=LOG_CHANNEL, text=f"👤 New User: {update.effective_user.full_name}")
+        await context.bot.send_message(chat_id=LOG_CHANNEL, text=f"👤 User: {update.effective_user.full_name}")
         context.user_data['logged'] = True
 
     kb = [
         [InlineKeyboardButton("📮 Pincode", callback_data='pin'), InlineKeyboardButton("🏦 IFSC", callback_data='ifsc')],
         [InlineKeyboardButton("🎵 YT DL", callback_data='yt'), InlineKeyboardButton("📞 Mobile Info", callback_data='mob')]
     ]
-    await update.message.reply_text("✨ **Main Menu**", reply_markup=InlineKeyboardMarkup(kb))
+    # Header Photo ke sath reply
+    await update.message.reply_photo(photo=PHOTO_URL, caption="✨ **Welcome! Choose a tool:**", reply_markup=InlineKeyboardMarkup(kb))
 
 async def button_handler(update, context):
     query = update.callback_query
     await query.answer()
     context.user_data['mode'] = query.data
-    await query.edit_message_text(f"📝 {query.data.upper()} mode selected. Send input:")
+    await query.edit_message_caption(caption=f"📝 {query.data.upper()} mode selected. Send input:", reply_markup=None)
 
 async def message_handler(update, context):
     mode = context.user_data.get('mode')
     text = update.message.text
     if not mode: return
 
-    # 1. Mobile Info (Fake Search + Error)
     if mode == 'mob':
         msg = await update.message.reply_text("🔍 Searching in database...")
         await asyncio.sleep(5)
         await msg.edit_text("❌ Server Error: Database currently unreachable.")
-        context.user_data['mode'] = None
-    
-    # 2. Pincode
     elif mode == 'pin':
         data = requests.get(f"https://api.postalpincode.in/pincode/{text}").json()
         res = f"📮 Post: {data[0]['PostOffice'][0]['Name']}" if data[0]['Status'] == 'Success' else "❌ Invalid Pincode"
         await update.message.reply_text(res)
-        
-    # 3. IFSC
     elif mode == 'ifsc':
         data = requests.get(f"https://ifsc.razorpay.com/{text}").json()
         res = f"🏦 Bank: {data.get('BANK')}" if 'BANK' in data else "❌ Invalid IFSC"
         await update.message.reply_text(res)
-        
-    # 4. YT Downloader
     elif mode == 'yt':
         await update.message.reply_text("⏳ Downloading...")
         try:
@@ -83,6 +77,8 @@ async def message_handler(update, context):
             await update.message.reply_video(video=open('vid.mp4', 'rb'))
             os.remove('vid.mp4')
         except: await update.message.reply_text("❌ Error in download.")
+    
+    context.user_data['mode'] = None
 
 if __name__ == '__main__':
     app = ApplicationBuilder().token(TOKEN).build()
@@ -90,7 +86,7 @@ if __name__ == '__main__':
     app.add_handler(CallbackQueryHandler(button_handler))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, message_handler))
     
-    # Start Web Server & Bot
     loop = asyncio.get_event_loop()
     loop.create_task(start_web_server())
     app.run_polling()
+    
