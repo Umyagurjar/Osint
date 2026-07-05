@@ -10,7 +10,7 @@ LOG_CHANNEL = -1004420089406
 PHOTO_URL = "https://graph.org/file/5ab741a9acc297d3df19e-48744a8755ad7e02b0.jpg"
 PORT = int(os.environ.get("PORT", 8080))
 
-# --- WEB SERVER (Fixes Exit Code 1) ---
+# --- WEB SERVER ---
 async def health_check(request):
     return web.Response(text="Bot is running!")
 
@@ -19,7 +19,6 @@ async def start_web_server():
     app.router.add_get('/', health_check)
     runner = web.AppRunner(app)
     await runner.setup()
-    # 0.0.0.0 bind karna zaruri hai
     site = web.TCPSite(runner, '0.0.0.0', PORT)
     await site.start()
 
@@ -33,7 +32,7 @@ async def is_subscribed(user_id, context):
 # --- HANDLERS ---
 async def start(update, context):
     if not await is_subscribed(update.effective_user.id, context):
-        return await update.message.reply_text(f"⚠️ Join {CHANNEL_ID} to use bot.")
+        return await update.message.reply_text(f"⚠️ **Force Join:** Pehle {CHANNEL_ID} join karein.")
     
     if 'logged' not in context.user_data:
         await context.bot.send_message(chat_id=LOG_CHANNEL, text=f"👤 User: {update.effective_user.full_name}")
@@ -43,14 +42,13 @@ async def start(update, context):
         [InlineKeyboardButton("📮 Pincode", callback_data='pin'), InlineKeyboardButton("🏦 IFSC", callback_data='ifsc')],
         [InlineKeyboardButton("🎵 YT DL", callback_data='yt'), InlineKeyboardButton("📞 Mobile Info", callback_data='mob')]
     ]
-    # Header Photo ke sath reply
-    await update.message.reply_photo(photo=PHOTO_URL, caption="✨ **Welcome! Choose a tool:**", reply_markup=InlineKeyboardMarkup(kb))
+    await update.message.reply_photo(photo=PHOTO_URL, caption="✨ **Main Menu:**", reply_markup=InlineKeyboardMarkup(kb))
 
 async def button_handler(update, context):
     query = update.callback_query
     await query.answer()
     context.user_data['mode'] = query.data
-    await query.edit_message_caption(caption=f"📝 {query.data.upper()} mode selected. Send input:", reply_markup=None)
+    await query.edit_message_caption(caption=f"📝 {query.data.upper()} selected. Send input:", reply_markup=None)
 
 async def message_handler(update, context):
     mode = context.user_data.get('mode')
@@ -81,12 +79,16 @@ async def message_handler(update, context):
     context.user_data['mode'] = None
 
 if __name__ == '__main__':
+    # Fix Event Loop Error
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    
     app = ApplicationBuilder().token(TOKEN).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CallbackQueryHandler(button_handler))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, message_handler))
     
-    loop = asyncio.get_event_loop()
     loop.create_task(start_web_server())
+    print("Bot Started...")
     app.run_polling()
-    
+                        
