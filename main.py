@@ -7,6 +7,7 @@ from telegram.ext import ApplicationBuilder, CommandHandler, CallbackQueryHandle
 TOKEN = "8860791223:AAE-w6-UOHwbOyEuK9XNF6tOPBSqca8MydU"
 CHANNEL_ID = "@GMoviesXB"
 LOG_CHANNEL = -1004420089406
+ADMIN_USERNAME = "@UmeshGurjar1390"  # Yahan apna username likhein
 HEADER_IMG = "https://graph.org/file/5ab741a9acc297d3df19e-48744a8755ad7e02b0.jpg"
 PORT = int(os.environ.get("PORT", 8080))
 
@@ -28,7 +29,8 @@ async def is_subscribed(user_id, context):
 def get_menu():
     return InlineKeyboardMarkup([
         [InlineKeyboardButton("📮 Pincode", callback_data='pin'), InlineKeyboardButton("🏦 IFSC", callback_data='ifsc')],
-        [InlineKeyboardButton("🎵 YT DL", callback_data='yt'), InlineKeyboardButton("📞 Mobile Info", callback_data='mob')]
+        [InlineKeyboardButton("🎵 YT DL", callback_data='yt'), InlineKeyboardButton("📞 Mobile Info", callback_data='mob')],
+        [InlineKeyboardButton("ℹ️ About Admin", callback_data='about')]
     ])
 
 # --- HANDLERS ---
@@ -45,8 +47,18 @@ async def start(update, context):
 async def button_handler(update, context):
     query = update.callback_query
     await query.answer()
+    
     if query.data == 'start':
         await query.edit_message_caption(caption="✨ Main Menu:", reply_markup=get_menu())
+    
+    elif query.data == 'about':
+        about_text = (f"👤 **About Bot**\n\n"
+                      f"Maintained by: {ADMIN_USERNAME}\n"
+                      f"Need help? Contact Admin for support.\n\n"
+                      f"[Click here to Message Admin](https://t.me/{ADMIN_USERNAME.replace('@','')})")
+        await query.edit_message_caption(caption=about_text, parse_mode='Markdown', 
+                                         reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data='start')]]))
+    
     else:
         context.user_data['mode'] = query.data
         await query.edit_message_caption(caption=f"📝 {query.data.upper()} Selected. Send input:", 
@@ -57,7 +69,6 @@ async def message_handler(update, context):
     text = update.message.text
     if not mode: return
     
-    # 1. YT DOWNLOADER
     if mode == 'yt':
         status = await update.message.reply_text("⏳ Downloading...")
         try:
@@ -67,7 +78,6 @@ async def message_handler(update, context):
             os.remove('vid.mp4'); await status.delete()
         except: await status.edit_text("❌ Download Failed.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data='start')]]))
     
-    # 2. PINCODE
     elif mode == 'pin':
         data = requests.get(f"https://api.postalpincode.in/pincode/{text}").json()
         if data[0]['Status'] == 'Success':
@@ -75,16 +85,11 @@ async def message_handler(update, context):
             await update.message.reply_text(f"📮 Details:\n🏢 Name: {p['Name']}\n📍 District: {p['District']}\n🌍 State: {p['State']}", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data='start')]]))
         else: await update.message.reply_text("❌ Invalid Pincode.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data='start')]]))
     
-    # 3. IFSC
     elif mode == 'ifsc':
         data = requests.get(f"https://ifsc.razorpay.com/{text}").json()
         if 'BANK' in data:
             await update.message.reply_text(f"🏦 Bank: {data['BANK']}\n🏢 Branch: {data['BRANCH']}\n🏠 Address: {data['ADDRESS']}", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data='start')]]))
         else: await update.message.reply_text("❌ Invalid IFSC.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data='start')]]))
-    
-    # 4. MOBILE INFO
-    elif mode == 'mob':
-        await update.message.reply_text("❌ Server Error.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data='start')]]))
     
     context.user_data['mode'] = None
 
@@ -101,3 +106,4 @@ async def main():
 
 if __name__ == '__main__':
     asyncio.run(main())
+        
