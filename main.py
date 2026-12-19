@@ -19,7 +19,7 @@ logging.basicConfig(level=logging.INFO)
 TOKEN = "8860791223:AAE-w6-UOHwbOyEuK9XNF6tOPBSqca8MydU"
 CHANNEL_ID = "@GMoviesXB"
 LOG_CHANNEL = -1004420089406
-ADMIN_USERNAME = "@YourAdminUsername"  # Apna Telegram username yahan daalein
+ADMIN_USERNAME = "@UmeshGurjar1390  # Apna Telegram username yahan daalein
 HEADER_IMG = "https://graph.org/file/5ab741a9acc297d3df19e-48744a8755ad7e02b0.jpg"
 PORT = int(os.environ.get("PORT", 8080))
 
