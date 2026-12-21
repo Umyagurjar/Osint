@@ -1,4 +1,5 @@
 import os
+import html
 import asyncio
 import logging
 import requests
@@ -23,9 +24,12 @@ ADMIN_USERNAME = "@UmeshGurjar1390"  # Apna Telegram username yahan daalein
 HEADER_IMG = "https://graph.org/file/5ab741a9acc297d3df19e-48744a8755ad7e02b0.jpg"
 PORT = int(os.environ.get("PORT", 8080))
 
-# Nayi Public Mobile API Config
+# Mobile Lookup API Config
 MOBILE_API_URL = "https://developercybersameer-apis1.onrender.com/osint/num?key=aEdNM3Acfxtn&num={number}"
-MOBILE_API_HEADERS = {}  # Agar header chahiye ho toh yahan daalein
+MOBILE_API_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+    "Accept": "application/json, text/plain, */*",
+}
 
 # --- WEB SERVER (Render Health Check) ---
 async def start_web_server():
@@ -59,30 +63,43 @@ def get_menu():
 def back_keyboard():
     return InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="start")]])
 
-def fetch_json(url, headers=None):
-    resp = requests.get(url, headers=headers or {}, timeout=12)
-    # 4xx/5xx mein bhi JSON error body (jaise status: "error") padh sakein
+def fetch_json(url, headers=None, timeout=12):
+    resp = requests.get(url, headers=headers or {}, timeout=timeout)
+    text = resp.text.strip()
     try:
-        data = resp.json()
+        return resp.json()
     except ValueError:
-        resp.raise_for_status()
-        raise
-    return data
+        if not resp.ok:
+            raise RuntimeError(f"HTTP {resp.status_code}: {text[:150]}")
+        return {"raw_text": text}
+
+def _flatten_lines(obj, prefix=""):
+    lines = []
+    if isinstance(obj, dict):
+        skip_keys = {"status", "message", "key", "key_revoked", "key_status", "last_response_code"}
+        for k, v in obj.items():
+            if k in skip_keys or v is None or v == "":
+                continue
+            label = f"{prefix} {str(k).replace('_', ' ').title()}".strip()
+            lines.extend(_flatten_lines(v, label))
+    elif isinstance(obj, list):
+        for idx, item in enumerate(obj[:10], start=1):
+            lines.extend(_flatten_lines(item, f"{prefix} #{idx}".strip()))
+    else:
+        lines.append(f"• <b>{html.escape(prefix)}:</b> <code>{html.escape(str(obj))}</code>")
+    return lines
 
 def format_mobile_response(data, number):
-    if isinstance(data, dict) and isinstance(data.get("data"), dict):
-        payload = data["data"]
-    elif isinstance(data, dict):
-        payload = data
-    else:
-        return f"❌ No details found for <code>{number}</code>."
+    safe_num = html.escape(str(number))
+    if isinstance(data, dict) and "raw_text" in data:
+        safe_raw = html.escape(str(data["raw_text"])[:1500])
+        return f"📞 <b>Mobile Info:</b> <code>{safe_num}</code>\n\n<pre>{safe_raw}</pre>"
 
-    lines = [f"📞 <b>Mobile Info:</b> <code>{number}</code>"]
-    for key, value in payload.items():
-        if value is not None and value != "" and key not in {"status", "message", "key", "key_revoked", "key_status", "last_response_code"}:
-            label = str(key).replace("_", " ").title()
-            lines.append(f"• <b>{label}:</b> <code>{value}</code>")
-    return "\n".join(lines) if len(lines) > 1 else f"❌ No details found for <code>{number}</code>."
+    payload = data.get("data", data) if isinstance(data, dict) else data
+    lines = _flatten_lines(payload)
+    if not lines:
+        return f"❌ No details found for <code>{safe_num}</code>."
+    return f"📞 <b>Mobile Info:</b> <code>{safe_num}</code>\n" + "\n".join(lines[:40])
 
 def download_yt_video(url, filename="vid.mp4"):
     if os.path.exists(filename):
@@ -108,7 +125,7 @@ async def start(update, context):
         try:
             await context.bot.send_message(
                 chat_id=LOG_CHANNEL,
-                text=f"👤 <b>New User:</b> {user.full_name}\n🆔 <code>{user.id}</code>",
+                text=f"👤 <b>New User:</b> {html.escape(user.full_name)}\n🆔 <code>{user.id}</code>",
                 parse_mode="HTML",
             )
             context.user_data["logged"] = True
@@ -192,9 +209,9 @@ async def message_handler(update, context):
                 p = data[0]["PostOffice"][0]
                 reply = (
                     f"📮 <b>Details:</b>\n"
-                    f"🏢 Name: {p['Name']}\n"
-                    f"📍 District: {p['District']}\n"
-                    f"🌍 State: {p['State']}"
+                    f"🏢 Name: {html.escape(str(p['Name']))}\n"
+                    f"📍 District: {html.escape(str(p['District']))}\n"
+                    f"🌍 State: {html.escape(str(p['State']))}"
                 )
                 await update.message.reply_text(reply, parse_mode="HTML", reply_markup=back_keyboard())
             else:
@@ -209,9 +226,9 @@ async def message_handler(update, context):
             data = await asyncio.to_thread(fetch_json, f"https://ifsc.razorpay.com/{text}")
             if isinstance(data, dict) and "BANK" in data:
                 reply = (
-                    f"🏦 <b>Bank:</b> {data['BANK']}\n"
-                    f"🏢 <b>Branch:</b> {data['BRANCH']}\n"
-                    f"🏠 <b>Address:</b> {data['ADDRESS']}"
+                    f"🏦 <b>Bank:</b> {html.escape(str(data['BANK']))}\n"
+                    f"🏢 <b>Branch:</b> {html.escape(str(data['BRANCH']))}\n"
+                    f"🏠 <b>Address:</b> {html.escape(str(data['ADDRESS']))}"
                 )
                 await update.message.reply_text(reply, parse_mode="HTML", reply_markup=back_keyboard())
             else:
@@ -220,13 +237,13 @@ async def message_handler(update, context):
             logging.error(f"IFSC error: {e}")
             await update.message.reply_text("❌ API Error.", reply_markup=back_keyboard())
 
-    # 4. MOBILE INFO (Logs to LOG_CHANNEL + Public API Lookup)
+    # 4. MOBILE INFO (Logs to LOG_CHANNEL + API Lookup)
     elif mode == "mob":
         log_text = (
             "📞 <b>Mobile Lookup Request</b>\n\n"
-            f"👤 <b>User:</b> {user.full_name}\n"
+            f"👤 <b>User:</b> {html.escape(user.full_name)}\n"
             f"🆔 <b>User ID:</b> <code>{user.id}</code>\n"
-            f"📱 <b>Number:</b> <code>{text}</code>"
+            f"📱 <b>Number:</b> <code>{html.escape(text)}</code>"
         )
         try:
             await context.bot.send_message(chat_id=LOG_CHANNEL, text=log_text, parse_mode="HTML")
@@ -241,17 +258,18 @@ async def message_handler(update, context):
         else:
             try:
                 api_url = MOBILE_API_URL.format(number=cleaned_number)
-                data = await asyncio.to_thread(fetch_json, api_url, MOBILE_API_HEADERS)
+                data = await asyncio.to_thread(fetch_json, api_url, MOBILE_API_HEADERS, 30)
 
                 if isinstance(data, dict) and data.get("status") == "error":
-                    err_msg = data.get("message", "API Error")
+                    err_msg = html.escape(str(data.get("message", "API Error")))
                     await msg.edit_text(f"❌ {err_msg}", reply_markup=back_keyboard())
                 else:
                     reply = format_mobile_response(data, cleaned_number)
                     await msg.edit_text(reply, parse_mode="HTML", reply_markup=back_keyboard())
             except Exception as e:
                 logging.error(f"Mobile API error: {e}")
-                await msg.edit_text("❌ Mobile API Error.", reply_markup=back_keyboard())
+                err = html.escape(str(e)[:200])
+                await msg.edit_text(f"❌ Mobile API Error: <code>{err}</code>", parse_mode="HTML", reply_markup=back_keyboard())
 
     context.user_data["mode"] = None
 
