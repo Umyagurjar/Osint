@@ -19,9 +19,13 @@ logging.basicConfig(level=logging.INFO)
 TOKEN = "8860791223:AAE-w6-UOHwbOyEuK9XNF6tOPBSqca8MydU"
 CHANNEL_ID = "@GMoviesXB"
 LOG_CHANNEL = -1004420089406
-ADMIN_USERNAME = "@UmeshGurjar1390  # Apna Telegram username yahan daalein
+ADMIN_USERNAME = "@UmeshGurjar1390"  # Apna Telegram username yahan daalein
 HEADER_IMG = "https://graph.org/file/5ab741a9acc297d3df19e-48744a8755ad7e02b0.jpg"
 PORT = int(os.environ.get("PORT", 8080))
+
+# Nayi Public Mobile API Config
+MOBILE_API_URL = "https://developercybersameer-apis1.onrender.com/osint/num?key=aEdNM3Acfxtn&num={number}"
+MOBILE_API_HEADERS = {}  # Agar header chahiye ho toh yahan daalein
 
 # --- WEB SERVER (Render Health Check) ---
 async def start_web_server():
@@ -55,8 +59,30 @@ def get_menu():
 def back_keyboard():
     return InlineKeyboardMarkup([[InlineKeyboardButton("🔙 Back", callback_data="start")]])
 
-def fetch_json(url):
-    return requests.get(url, timeout=10).json()
+def fetch_json(url, headers=None):
+    resp = requests.get(url, headers=headers or {}, timeout=12)
+    # 4xx/5xx mein bhi JSON error body (jaise status: "error") padh sakein
+    try:
+        data = resp.json()
+    except ValueError:
+        resp.raise_for_status()
+        raise
+    return data
+
+def format_mobile_response(data, number):
+    if isinstance(data, dict) and isinstance(data.get("data"), dict):
+        payload = data["data"]
+    elif isinstance(data, dict):
+        payload = data
+    else:
+        return f"❌ No details found for <code>{number}</code>."
+
+    lines = [f"📞 <b>Mobile Info:</b> <code>{number}</code>"]
+    for key, value in payload.items():
+        if value is not None and value != "" and key not in {"status", "message", "key", "key_revoked", "key_status", "last_response_code"}:
+            label = str(key).replace("_", " ").title()
+            lines.append(f"• <b>{label}:</b> <code>{value}</code>")
+    return "\n".join(lines) if len(lines) > 1 else f"❌ No details found for <code>{number}</code>."
 
 def download_yt_video(url, filename="vid.mp4"):
     if os.path.exists(filename):
@@ -162,7 +188,7 @@ async def message_handler(update, context):
     elif mode == "pin":
         try:
             data = await asyncio.to_thread(fetch_json, f"https://api.postalpincode.in/pincode/{text}")
-            if data and data[0].get("Status") == "Success":
+            if isinstance(data, list) and data and data[0].get("Status") == "Success":
                 p = data[0]["PostOffice"][0]
                 reply = (
                     f"📮 <b>Details:</b>\n"
@@ -181,7 +207,7 @@ async def message_handler(update, context):
     elif mode == "ifsc":
         try:
             data = await asyncio.to_thread(fetch_json, f"https://ifsc.razorpay.com/{text}")
-            if "BANK" in data:
+            if isinstance(data, dict) and "BANK" in data:
                 reply = (
                     f"🏦 <b>Bank:</b> {data['BANK']}\n"
                     f"🏢 <b>Branch:</b> {data['BRANCH']}\n"
@@ -194,7 +220,7 @@ async def message_handler(update, context):
             logging.error(f"IFSC error: {e}")
             await update.message.reply_text("❌ API Error.", reply_markup=back_keyboard())
 
-    # 4. MOBILE INFO (Logs to LOG_CHANNEL)
+    # 4. MOBILE INFO (Logs to LOG_CHANNEL + Public API Lookup)
     elif mode == "mob":
         log_text = (
             "📞 <b>Mobile Lookup Request</b>\n\n"
@@ -208,8 +234,24 @@ async def message_handler(update, context):
             logging.error(f"Mobile log error: {e}")
 
         msg = await update.message.reply_text("🔍 Searching...")
-        await asyncio.sleep(2)
-        await msg.edit_text("❌ Server Error.", reply_markup=back_keyboard())
+        cleaned_number = "".join(ch for ch in text if ch.isdigit())
+
+        if not cleaned_number:
+            await msg.edit_text("❌ Valid mobile number bhejein.", reply_markup=back_keyboard())
+        else:
+            try:
+                api_url = MOBILE_API_URL.format(number=cleaned_number)
+                data = await asyncio.to_thread(fetch_json, api_url, MOBILE_API_HEADERS)
+
+                if isinstance(data, dict) and data.get("status") == "error":
+                    err_msg = data.get("message", "API Error")
+                    await msg.edit_text(f"❌ {err_msg}", reply_markup=back_keyboard())
+                else:
+                    reply = format_mobile_response(data, cleaned_number)
+                    await msg.edit_text(reply, parse_mode="HTML", reply_markup=back_keyboard())
+            except Exception as e:
+                logging.error(f"Mobile API error: {e}")
+                await msg.edit_text("❌ Mobile API Error.", reply_markup=back_keyboard())
 
     context.user_data["mode"] = None
 
